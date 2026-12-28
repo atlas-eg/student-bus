@@ -275,6 +275,11 @@
                             <i class="fa-solid fa-circle-check text-emerald-600 text-lg"></i>
                         </div>
                     </label>
+
+                    <div>
+                        <label class="block text-xs font-bold text-slate-700 mb-1">المبلغ المدفوع / المحوّل (ج.م):</label>
+                        <input type="number" id="receipt-paid-amount" placeholder="اكتب المبلغ الذي قمت بتحويله" class="w-full px-3 py-2 text-xs border border-slate-300 rounded-xl font-mono focus:outline-none focus:border-indigo-600">
+                    </div>
                 </div>
 
                 <div id="modal-already-paid-notice" class="hidden p-3 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-900 text-xs flex items-center gap-2">
@@ -453,40 +458,119 @@
                 list.innerHTML = `<div class="bg-white p-6 rounded-2xl border text-center text-xs text-slate-500">لا توجد مواعيد متاحة حالياً لمدينتك.</div>`;
                 return;
             }
-            list.innerHTML = filtered.map(sch => `
+            const hasAnyActiveBooking = state.bookings.some(b =>
+                b.phone === state.currentStudent.phone &&
+                b.status !== 'rejected'
+            );
+            list.innerHTML = filtered.map(sch => {
+                const alreadyBookedThis = state.bookings.some(b =>
+                    b.phone === state.currentStudent.phone &&
+                    b.time === sch.time &&
+                    b.pickup === sch.pickup &&
+                    b.status !== 'rejected'
+                );
+                const isBlocked = hasAnyActiveBooking;
+                const btnText = alreadyBookedThis ? 'تم الحجز في هذا الميعاد ✓' : 'لديك حجز نشط في ميعاد آخر';
+                return `
                 <div class="bg-white p-4 rounded-2xl shadow-sm border border-slate-200 space-y-3">
                     <div class="flex justify-between items-start">
                         <div>
                             <span class="font-extrabold text-base text-slate-900">${sch.time} ص</span>
                             <p class="text-xs text-slate-600 mt-1"><i class="fa-solid fa-location-crosshairs text-indigo-500 ml-1"></i>نقطة التجمع: <strong>${sch.pickup}</strong></p>
                         </div>
-                        <span class="text-[11px] bg-emerald-100 text-emerald-800 px-2.5 py-0.5 rounded-full font-bold">متاح للحجز</span>
+                        <span class="text-[11px] ${isBlocked ? 'bg-slate-200 text-slate-700' : 'bg-emerald-100 text-emerald-800'} px-2.5 py-0.5 rounded-full font-bold">
+                            ${alreadyBookedThis ? 'محجوز لك' : (isBlocked ? 'غير متاح' : 'متاح للحجز')}
+                        </span>
                     </div>
-                    <button onclick="openBookingModal('${sch.id}')" class="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs py-2.5 rounded-xl">احجز مقعدك الآن</button>
+                    ${isBlocked
+                        ? `<button disabled class="w-full bg-slate-200 text-slate-500 font-bold text-xs py-2.5 rounded-xl cursor-not-allowed">${btnText}</button>`
+                        : `<button onclick="openBookingModal('${sch.id}')" class="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs py-2.5 rounded-xl">احجز مقعدك الآن</button>`
+                    }
                 </div>
-            `).join('');
+            `;
+            }).join('');
         }
 
         function openBookingModal(id) {
             const sch = state.schedules.find(s => s.id === id);
-            state.modal = { scheduleId: id, direction: 'round_trip', companionCount: 0, paymentMethod: 'cash_supervisor', receiptName: '', receiptDataUrl: '' };
-            document.getElementById('modal-schedule-subtitle').textContent = `${sch.village} - ${sch.time} ص`;
+            if (!sch) return;
+
+            const hasAnyActiveBooking = state.bookings.some(b =>
+                b.phone === state.currentStudent.phone &&
+                b.status !== 'rejected'
+            );
+            if (hasAnyActiveBooking) {
+                showToast('لديك حجز نشط بالفعل، لا يمكنك الحجز في أكثر من ميعاد', 'error');
+                return;
+            }
+
+            state.modal.scheduleId = id;
+            state.modal.direction = 'round_trip';
+            state.modal.companionCount = 0;
+            state.modal.receiptName = '';
+            state.modal.receiptDataUrl = '';
+            document.getElementById('modal-schedule-subtitle').textContent = `${sch.university} - ${sch.village} (${sch.time} ص)`;
             document.getElementById('companion-count-display').textContent = '0';
+            document.getElementById('companion-name-input').value = '';
             document.getElementById('companion-name-input').classList.add('hidden');
             document.getElementById('receipt-file-input').value = '';
+            document.getElementById('receipt-paid-amount').value = '';
             document.getElementById('upload-placeholder').classList.remove('hidden');
             document.getElementById('upload-preview-box').classList.add('hidden');
+
+            selectDirection('round_trip');
             selectPaymentMethod('cash_supervisor');
-
-            const hasReceipt = state.currentStudent && (state.currentStudent.hasUploadedReceipt || state.currentStudent.hasActiveSemesterSub);
-            document.getElementById('modal-payment-section').classList.toggle('hidden', Boolean(hasReceipt));
-            document.getElementById('modal-already-paid-notice').classList.toggle('hidden', !hasReceipt);
-            document.getElementById('btn-submit-booking').textContent = hasReceipt ? 'تأكيد الحجز مباشرة' : 'إرسال الحجز وصورة الإيصال';
-
+            updateReceiptSectionVisibility();
             document.getElementById('student-booking-modal').classList.remove('hidden');
         }
 
-        function closeBookingModal() { document.getElementById('student-booking-modal').classList.add('hidden'); }
+        function closeBookingModal() {
+            document.getElementById('student-booking-modal').classList.add('hidden');
+        }
+
+        function needsReceiptForCurrentBooking() {
+            const isSub = Boolean(state.currentStudent?.hasActiveSemesterSub);
+            const hasUploaded = Boolean(state.currentStudent?.hasUploadedReceipt);
+            const hasCompanion = state.modal.companionCount > 0;
+            // يطلب الوصل فقط لو ضاف مرافق، أو لو طالب غير مشترك ترم ولم يرفع إيصال مسبقاً
+            return hasCompanion || (!isSub && !hasUploaded);
+        }
+
+        function updateReceiptSectionVisibility() {
+            const needsReceipt = needsReceiptForCurrentBooking();
+            const paymentSection = document.getElementById('modal-payment-section');
+            const alreadyPaidNotice = document.getElementById('modal-already-paid-notice');
+            const submitBtn = document.getElementById('btn-submit-booking');
+
+            if (needsReceipt) {
+                paymentSection.classList.remove('hidden');
+                alreadyPaidNotice.classList.add('hidden');
+                submitBtn.textContent = 'إرسال الحجز وصورة الإيصال';
+            } else {
+                paymentSection.classList.add('hidden');
+                alreadyPaidNotice.classList.remove('hidden');
+                submitBtn.textContent = 'تأكيد الحجز مباشرة';
+            }
+        }
+
+        function selectDirection(dir) {
+            state.modal.direction = dir;
+            ['going_only', 'return_only', 'round_trip'].forEach(d => {
+                const el = document.getElementById(`dir-${d}`);
+                if (!el) return;
+                el.className = d === dir
+                    ? 'py-2 px-1 rounded-xl border-2 border-indigo-600 bg-indigo-600 text-white text-[11px] font-bold'
+                    : 'py-2 px-1 rounded-xl border border-slate-300 bg-white text-[11px] font-bold text-slate-700';
+            });
+        }
+
+        function changeCompanionCount(delta) {
+            const next = Math.max(0, Math.min(5, state.modal.companionCount + delta));
+            state.modal.companionCount = next;
+            document.getElementById('companion-count-display').textContent = next;
+            document.getElementById('companion-name-input').classList.toggle('hidden', next === 0);
+            updateReceiptSectionVisibility();
+        }
 
         function selectPaymentMethod(method) {
             state.modal.paymentMethod = method;
@@ -494,6 +578,7 @@
             const payInsta = document.getElementById('pay-instapay');
             const instaBox = document.getElementById('instapay-info-box');
             const uploadLabel = document.getElementById('upload-label-text');
+
             if (method === 'cash_supervisor') {
                 payCash.className = 'p-2.5 rounded-xl border-2 border-indigo-600 bg-indigo-50 text-indigo-800 text-xs font-bold flex items-center justify-center gap-1.5';
                 payInsta.className = 'p-2.5 rounded-xl border-2 border-slate-200 bg-white text-slate-700 text-xs font-bold flex items-center justify-center gap-1.5';
@@ -522,153 +607,132 @@
             reader.readAsDataURL(file);
         }
 
-        function selectDirection(dir) {
-            state.modal.direction = dir;
-            ['going_only', 'return_only', 'round_trip'].forEach(d => {
-                document.getElementById(`dir-${d}`).className = d === dir
-                    ? 'py-2 px-1 rounded-xl border-2 border-indigo-600 bg-indigo-600 text-white text-[11px] font-bold'
-                    : 'py-2 px-1 rounded-xl border border-slate-300 bg-white text-[11px] font-bold text-slate-700';
-            });
-        }
-
-        function changeCompanionCount(delta) {
-            state.modal.companionCount = Math.max(0, Math.min(5, state.modal.companionCount + delta));
-            document.getElementById('companion-count-display').textContent = state.modal.companionCount;
-            document.getElementById('companion-name-input').classList.toggle('hidden', state.modal.companionCount === 0);
-        }
-
         function submitStudentBooking() {
-            const hasReceipt = state.currentStudent && (state.currentStudent.hasUploadedReceipt || state.currentStudent.hasActiveSemesterSub);
-            if (!hasReceipt && !state.modal.receiptName) {
-                return showToast('يرجى تصوير أو إرفاق صورة إيصال الدفع أولاً', 'error');
+            const hasAnyActiveBooking = state.bookings.some(b =>
+                b.phone === state.currentStudent.phone &&
+                b.status !== 'rejected'
+            );
+            if (hasAnyActiveBooking) {
+                showToast('لديك حجز نشط بالفعل، لا يمكنك الحجز في أكثر من ميعاد', 'error');
+                closeBookingModal();
+                return;
             }
+
             const sch = state.schedules.find(s => s.id === state.modal.scheduleId);
+            if (!sch) return;
+
+            const needsReceipt = needsReceiptForCurrentBooking();
+            if (needsReceipt && !state.modal.receiptDataUrl) {
+                showToast('يرجى تصوير أو رفع صورة الإيصال أولاً', 'error');
+                return;
+            }
+
+            const paidAmount = Number(document.getElementById('receipt-paid-amount').value || 0);
+            const isSub = Boolean(state.currentStudent?.hasActiveSemesterSub);
+            const bookingStatus = needsReceipt ? 'pending' : 'accepted';
+
             const newBooking = {
-                id: 'bk-' + Date.now(),
                 studentName: state.currentStudent.name,
                 phone: state.currentStudent.phone,
-                university: state.currentStudent.university,
-                village: state.currentStudent.village,
+                university: sch.university,
+                village: sch.village,
                 pickup: sch.pickup,
                 time: sch.time,
                 direction: state.modal.direction,
                 companions: state.modal.companionCount,
                 companionName: document.getElementById('companion-name-input').value.trim(),
-                paymentMethod: hasReceipt ? 'previously_paid' : state.modal.paymentMethod,
-                receiptName: hasReceipt ? (state.currentStudent.lastReceiptName || 'مرفوع مسبقاً') : state.modal.receiptName,
-                status: hasReceipt ? 'accepted' : 'pending',
+                bookingType: isSub ? 'semester' : 'daily',
+                paymentMethod: needsReceipt ? state.modal.paymentMethod : 'subscribed_account',
+                receiptDataUrl: needsReceipt ? state.modal.receiptDataUrl : '',
+                paidAmount: needsReceipt ? paidAmount : 0,
+                status: bookingStatus,
+                attended: false,
                 createdAt: Date.now()
             };
-            if (!hasReceipt) {
-                state.currentStudent.hasUploadedReceipt = true;
-                state.currentStudent.lastReceiptName = state.modal.receiptName;
-                localStorage.setItem('student_session', JSON.stringify(state.currentStudent));
-                db.collection('students').doc(state.currentStudent.phone).set({
-                    hasUploadedReceipt: true,
-                    lastReceiptName: state.modal.receiptName
-                }, { merge: true }).catch(err => console.error(err));
-            }
-            state.bookings.unshift(newBooking);
-            db.collection('bookings').doc(newBooking.id).set(newBooking).catch(err => console.error(err));
-            closeBookingModal();
-            renderStudentBookings();
-            switchStudentTab('mybookings');
-            showToast(hasReceipt ? 'تم تأكيد حجزك مباشرة ✅' : 'تم إرسال الحجز وصورة الإيصال للمراجعة ✅');
+
+            db.collection('bookings').add(newBooking).then(() => {
+                if (needsReceipt && state.modal.companionCount === 0) {
+                    state.currentStudent.hasUploadedReceipt = true;
+                    localStorage.setItem('student_session', JSON.stringify(state.currentStudent));
+                    db.collection('students').doc(state.currentStudent.phone).set({ hasUploadedReceipt: true }, { merge: true }).catch(err => console.error(err));
+                }
+                closeBookingModal();
+                switchStudentTab('mybookings');
+                showToast(bookingStatus === 'accepted' ? 'تم تأكيد حجزك مباشرة ✅' : 'تم إرسال الحجز وصورة الإيصال للمراجعة ⏳');
+            }).catch(err => {
+                console.error(err);
+                showToast('حدث خطأ أثناء إرسال الحجز، حاول مرة أخرى', 'error');
+            });
         }
 
         function renderStudentBookings() {
             const list = document.getElementById('student-bookings-list');
-            const myBookings = state.bookings.filter(b => !state.currentStudent || b.phone === state.currentStudent.phone);
+            if (!list || !state.currentStudent) return;
+            const myBookings = state.bookings.filter(b => b.phone === state.currentStudent.phone);
             if (!myBookings.length) {
-                list.innerHTML = `<div class="bg-white p-6 rounded-2xl border text-center text-xs text-slate-500">لا توجد تذاكر محجوزة بعد.</div>`;
+                list.innerHTML = `<div class="bg-white p-6 rounded-2xl border text-center text-xs text-slate-500">لا توجد حجوزات مسجلة لك حتى الآن.</div>`;
                 return;
             }
-            list.innerHTML = myBookings.map(bk => {
-                const statusBadge = bk.status === 'accepted'
-                    ? `<span class="text-[11px] font-extrabold bg-white text-emerald-800 px-2.5 py-0.5 rounded-full">تذكرة مؤكدة ✅</span>`
-                    : (bk.status === 'rejected'
-                        ? `<span class="text-[11px] font-extrabold bg-rose-100 text-rose-800 px-2.5 py-0.5 rounded-full">مرفوض ❌</span>`
-                        : `<span class="text-[11px] font-extrabold bg-amber-100 text-amber-900 px-2.5 py-0.5 rounded-full">قيد مراجعة الإيصال ⏳</span>`);
-                const cardClass = bk.status === 'accepted'
-                    ? 'bg-gradient-to-br from-emerald-600 to-teal-700 text-white'
-                    : (bk.status === 'rejected' ? 'bg-rose-50 border border-rose-200 text-rose-950' : 'bg-white border border-amber-200 text-slate-800');
+            list.innerHTML = myBookings.map(b => {
+                const badge = b.status === 'accepted'
+                    ? `<span class="text-[11px] bg-emerald-100 text-emerald-800 px-2.5 py-0.5 rounded-full font-bold">مؤكد ✅</span>`
+                    : (b.status === 'pending'
+                        ? `<span class="text-[11px] bg-amber-100 text-amber-900 px-2.5 py-0.5 rounded-full font-bold">قيد مراجعة الإيصال ⏳</span>`
+                        : `<span class="text-[11px] bg-rose-100 text-rose-800 px-2.5 py-0.5 rounded-full font-bold">مرفوض ❌</span>`);
                 return `
-                <div class="${cardClass} p-4 rounded-3xl shadow-md space-y-2">
-                    <div class="flex justify-between items-center border-b border-black/10 pb-2">
-                        ${statusBadge}
-                        <span class="font-mono font-bold text-sm">${bk.time} ص</span>
+                    <div class="bg-white p-4 rounded-2xl border shadow-sm space-y-1.5 text-xs">
+                        <div class="flex justify-between items-center">
+                            <strong class="text-sm text-indigo-800">${b.time || ''} ص</strong>
+                            ${badge}
+                        </div>
+                        <p class="text-slate-600">${b.university} • ${b.village} (${b.pickup || ''})</p>
+                        <p class="text-slate-500">${getDirectionLabel(b.direction)} ${b.companions > 0 ? `• +${b.companions} مرافق` : ''}</p>
                     </div>
-                    <h4 class="font-extrabold text-sm">${bk.studentName}</h4>
-                    <p class="text-xs opacity-90">${bk.university} • ${bk.village} (${bk.pickup})</p>
-                    <p class="text-xs font-bold">نوع الرحلة: ${getDirectionLabel(bk.direction)} • ${bk.paymentMethod === 'instapay' ? 'إنستاباي' : 'كاش'}</p>
-                    ${bk.companions > 0 ? `<p class="text-[11px] bg-black/10 px-2 py-1 rounded-lg">مرافق (${bk.companions}): ${bk.companionName || 'مرافق يومي'}</p>` : ''}
-                </div>
-            `;
+                `;
             }).join('');
         }
 
         function setRatingStars(n) {
             state.ratingStars = n;
-            document.querySelectorAll('#star-rating-container .star-btn').forEach((b, i) => {
-                b.className = `star-btn text-2xl ${i < n ? 'text-amber-400' : 'text-slate-300'}`;
+            document.querySelectorAll('#star-rating-container .star-btn').forEach((btn, idx) => {
+                btn.className = `star-btn text-2xl ${idx < n ? 'text-amber-400' : 'text-slate-300'}`;
             });
         }
 
         function submitStudentFeedback() {
             const note = document.getElementById('stu-feedback-note').value.trim();
-            const rt = {
-                id: 'rt-' + Date.now(),
-                studentName: state.currentStudent ? state.currentStudent.name : 'طالب',
+            db.collection('ratings').add({
+                studentName: state.currentStudent.name,
+                phone: state.currentStudent.phone,
                 stars: state.ratingStars,
-                note,
+                note: note || 'بدون ملاحظات',
                 createdAt: Date.now()
-            };
-            db.collection('ratings').doc(rt.id).set(rt).catch(err => console.error(err));
-            document.getElementById('stu-feedback-note').value = '';
-            showToast('تم إرسال تقييمك للإدارة بنجاح ⭐');
-        }
-
-        function formatPhoneForWhatsApp(rawPhone) {
-            let digits = rawPhone.replace(/\D/g, '');
-            if (digits.startsWith('01') && digits.length === 11) {
-                digits = '2' + digits;
-            }
-            return digits;
+            }).then(() => {
+                document.getElementById('stu-feedback-note').value = '';
+                showToast('تم إرسال تقييمك بنجاح ⭐');
+            }).catch(err => console.error(err));
         }
 
         function openStuForgotModal() {
-            document.getElementById('stu-fp-phone').value = document.getElementById('stu-login-phone').value.trim();
             document.getElementById('stu-forgot-modal').classList.remove('hidden');
         }
-
         function closeStuForgotModal() {
             document.getElementById('stu-forgot-modal').classList.add('hidden');
         }
-
         function sendStuForgotRequest(channel) {
             const phone = document.getElementById('stu-fp-phone').value.trim();
-            if (!phone) {
-                return showToast('يرجى كتابة رقم هاتفك المسجل أولاً', 'error');
-            }
-            const msg = `مرحباً إدارة النظام،\nأنا طالب وأرغب في استعادة / تغيير كلمة المرور الخاصة بحسابي في تطبيق الطلاب.\nرقم الهاتف المسجل: ${phone}`;
-            const encoded = encodeURIComponent(msg);
-
-            if (channel === 'whatsapp') {
-                const waPhone = formatPhoneForWhatsApp(state.adminPhone);
-                window.open(`https://wa.me/${waPhone}?text=${encoded}`, '_blank');
-                showToast('تم فتح واتساب لإرسال طلب استعادة الباسورد للإدارة 💬');
-            } else if (channel === 'sms') {
-                window.location.href = `sms:${state.adminPhone}?body=${encoded}`;
-                showToast('تم فتح تطبيق الرسائل لإرسال الطلب للإدارة 📲');
-            }
+            if (!phone) return showToast('أدخل رقم هاتفك أولاً', 'error');
+            const msg = encodeURIComponent(`مرحباً إدارة نقل الطلاب، أرغب في استعادة كلمة المرور.\nرقمي: ${phone}`);
+            if (channel === 'whatsapp') window.open(`https://wa.me/2${state.adminPhone}?text=${msg}`, '_blank');
+            else window.location.href = `sms:${state.adminPhone}?body=${msg}`;
             closeStuForgotModal();
         }
 
-        setInterval(() => {
-            document.getElementById('live-system-clock').textContent = new Date().toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' });
-        }, 1000);
-
-        // Real-time Sync with Firestore
+        // Real-time Firebase Listeners
+        db.collection('cities').onSnapshot(snap => {
+            state.cities = snap.docs.map(d => d.data().name).filter(Boolean);
+            syncCityDropdowns();
+        });
         db.collection('students').onSnapshot(snap => {
             state.studentsDB = snap.docs.map(d => d.data());
         });
@@ -677,16 +741,14 @@
             if (state.currentStudent) renderStudentSchedules();
         });
         db.collection('bookings').onSnapshot(snap => {
-            state.bookings = snap.docs.map(d => ({ id: d.id, ...d.data() }))
-                .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
-            if (state.currentStudent) renderStudentBookings();
-        });
-        db.collection('cities').onSnapshot(snap => {
-            state.cities = snap.docs.map(d => d.data().name).filter(Boolean);
-            syncCityDropdowns();
+            state.bookings = snap.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+            if (state.currentStudent) {
+                renderStudentSchedules();
+                renderStudentBookings();
+            }
         });
         db.collection('settings').doc('broadcast').onSnapshot(doc => {
-            const data = doc.exists ? doc.data() : null;
+            const data = doc.data();
             const box = document.getElementById('stu-urgent-broadcast-box');
             if (data && data.active && data.text) {
                 box.classList.remove('hidden');
@@ -697,17 +759,19 @@
             }
         });
 
-        syncCityDropdowns();
-        // Auto-restore student session on page refresh
+        // Auto-restore student session on refresh
         try {
-            const savedStudent = localStorage.getItem('student_session');
-            if (savedStudent) {
-                state.currentStudent = JSON.parse(savedStudent);
+            const saved = localStorage.getItem('student_session');
+            if (saved) {
+                state.currentStudent = JSON.parse(saved);
                 enterShell();
             }
-        } catch (e) {
-            console.error(e);
-        }
+        } catch (e) { console.error(e); }
+
+        setInterval(() => {
+            const clock = document.getElementById('live-system-clock');
+            if (clock) clock.textContent = new Date().toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' });
+        }, 1000);
     </script>
 </body>
 </html>
