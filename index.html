@@ -293,10 +293,28 @@
         }
 
         function switchStudentAuthTab(tab) {
+            if (tab === 'register' && localStorage.getItem('student_has_account') === 'true') {
+                return showToast('لقد قمت بإنشاء حساب على هذا الجهاز بالفعل، يرجى تسجيل الدخول', 'error');
+            }
             document.getElementById('stu-login-form').classList.toggle('hidden', tab !== 'login');
             document.getElementById('stu-register-form').classList.toggle('hidden', tab !== 'register');
             document.getElementById('auth-tab-login').className = tab === 'login' ? 'py-2 rounded-lg text-xs font-bold bg-white text-indigo-700 shadow-xs' : 'py-2 rounded-lg text-xs font-bold text-slate-600';
             document.getElementById('auth-tab-register').className = tab === 'register' ? 'py-2 rounded-lg text-xs font-bold bg-white text-indigo-700 shadow-xs' : 'py-2 rounded-lg text-xs font-bold text-slate-600';
+        }
+
+        function applyAccountLockUI() {
+            const hasAccount = localStorage.getItem('student_has_account') === 'true';
+            const regTab = document.getElementById('auth-tab-register');
+            const tabsContainer = document.getElementById('stu-auth-tabs');
+            if (hasAccount) {
+                if (regTab) regTab.classList.add('hidden');
+                if (tabsContainer) {
+                    tabsContainer.classList.remove('grid-cols-2');
+                    tabsContainer.classList.add('grid-cols-1');
+                }
+                document.getElementById('stu-register-form').classList.add('hidden');
+                document.getElementById('stu-login-form').classList.remove('hidden');
+            }
         }
 
         function quickStudentLogin(phone, pass) {
@@ -319,11 +337,22 @@
             const phone = document.getElementById('stu-reg-phone').value.trim();
             const password = document.getElementById('stu-reg-pass').value.trim();
             if (!name || !phone || !password) return showToast('أكمل جميع البيانات', 'error');
+            if (state.studentsDB.some(s => s.phone === phone)) {
+                return showToast('رقم الهاتف مسجل بالفعل، يمكنك تسجيل الدخول مباشرة', 'error');
+            }
             const s = { name, phone, password, university: document.getElementById('stu-reg-uni').value, village: document.getElementById('stu-reg-village').value, hasActiveSemesterSub: false };
             state.studentsDB.push(s);
             state.currentStudent = { ...s };
+            localStorage.setItem('student_has_account', 'true');
             db.collection('students').doc(phone).set(s).catch(err => console.error(err));
+            applyAccountLockUI();
             enterShell();
+        }
+
+        function logoutStudent() {
+            document.getElementById('student-logged-in-shell').classList.add('hidden');
+            document.getElementById('student-auth-screen').classList.remove('hidden');
+            applyAccountLockUI();
         }
 
         function logoutStudent() {
@@ -526,6 +555,7 @@
         });
 
         syncCityDropdowns();
+        applyAccountLockUI();
         if (state.currentStudent) {
             enterShell();
         }
