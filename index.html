@@ -238,7 +238,7 @@
                 <input type="text" id="companion-name-input" placeholder="اسم المرافق (اختياري)..." class="hidden w-full px-3 py-2 text-xs border border-sky-200 rounded-xl">
 
                 <!-- Payment Method & Receipt Upload -->
-                <div class="space-y-2.5 pt-1 border-t border-slate-100">
+                <div id="modal-payment-section" class="space-y-2.5 pt-1 border-t border-slate-100">
                     <label class="block text-xs font-bold text-slate-700">طريقة الدفع وإرفاق صورة الإيصال:</label>
                     <div class="grid grid-cols-2 gap-2">
                         <button type="button" onclick="selectPaymentMethod('cash_supervisor')" id="pay-cash" class="p-2.5 rounded-xl border-2 border-indigo-600 bg-indigo-50 text-indigo-800 text-xs font-bold flex items-center justify-center gap-1.5">
@@ -277,7 +277,12 @@
                     </label>
                 </div>
 
-                <button onclick="submitStudentBooking()" class="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-3 rounded-xl text-sm">إرسال الحجز وصورة الإيصال</button>
+                <div id="modal-already-paid-notice" class="hidden p-3 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-900 text-xs flex items-center gap-2">
+                    <i class="fa-solid fa-circle-check text-emerald-600 text-base"></i>
+                    <span>تم رفع إيصالك مسبقاً — يمكنك الحجز مباشرة الآن بدون رفع الصورة مرة أخرى.</span>
+                </div>
+
+                <button onclick="submitStudentBooking()" id="btn-submit-booking" class="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-3 rounded-xl text-sm">إرسال الحجز وصورة الإيصال</button>
             </div>
         </div>
 
@@ -472,6 +477,12 @@
             document.getElementById('upload-placeholder').classList.remove('hidden');
             document.getElementById('upload-preview-box').classList.add('hidden');
             selectPaymentMethod('cash_supervisor');
+
+            const hasReceipt = state.currentStudent && (state.currentStudent.hasUploadedReceipt || state.currentStudent.hasActiveSemesterSub);
+            document.getElementById('modal-payment-section').classList.toggle('hidden', Boolean(hasReceipt));
+            document.getElementById('modal-already-paid-notice').classList.toggle('hidden', !hasReceipt);
+            document.getElementById('btn-submit-booking').textContent = hasReceipt ? 'تأكيد الحجز مباشرة' : 'إرسال الحجز وصورة الإيصال';
+
             document.getElementById('student-booking-modal').classList.remove('hidden');
         }
 
@@ -527,7 +538,8 @@
         }
 
         function submitStudentBooking() {
-            if (!state.modal.receiptName) {
+            const hasReceipt = state.currentStudent && (state.currentStudent.hasUploadedReceipt || state.currentStudent.hasActiveSemesterSub);
+            if (!hasReceipt && !state.modal.receiptName) {
                 return showToast('يرجى تصوير أو إرفاق صورة إيصال الدفع أولاً', 'error');
             }
             const sch = state.schedules.find(s => s.id === state.modal.scheduleId);
@@ -542,17 +554,26 @@
                 direction: state.modal.direction,
                 companions: state.modal.companionCount,
                 companionName: document.getElementById('companion-name-input').value.trim(),
-                paymentMethod: state.modal.paymentMethod,
-                receiptName: state.modal.receiptName,
-                status: 'pending',
+                paymentMethod: hasReceipt ? 'previously_paid' : state.modal.paymentMethod,
+                receiptName: hasReceipt ? (state.currentStudent.lastReceiptName || 'مرفوع مسبقاً') : state.modal.receiptName,
+                status: hasReceipt ? 'accepted' : 'pending',
                 createdAt: Date.now()
             };
+            if (!hasReceipt) {
+                state.currentStudent.hasUploadedReceipt = true;
+                state.currentStudent.lastReceiptName = state.modal.receiptName;
+                localStorage.setItem('student_session', JSON.stringify(state.currentStudent));
+                db.collection('students').doc(state.currentStudent.phone).set({
+                    hasUploadedReceipt: true,
+                    lastReceiptName: state.modal.receiptName
+                }, { merge: true }).catch(err => console.error(err));
+            }
             state.bookings.unshift(newBooking);
             db.collection('bookings').doc(newBooking.id).set(newBooking).catch(err => console.error(err));
             closeBookingModal();
             renderStudentBookings();
             switchStudentTab('mybookings');
-            showToast('تم إرسال الحجز وصورة الإيصال للمراجعة ✅');
+            showToast(hasReceipt ? 'تم تأكيد حجزك مباشرة ✅' : 'تم إرسال الحجز وصورة الإيصال للمراجعة ✅');
         }
 
         function renderStudentBookings() {
