@@ -137,6 +137,20 @@
 
             <!-- Body -->
             <div class="flex-1 overflow-y-auto p-4 pb-20 space-y-3.5">
+                <!-- URGENT BROADCAST ALERT BANNER -->
+                <div id="stu-urgent-broadcast-box" class="hidden bg-rose-600 text-white p-3 rounded-2xl shadow-md border border-rose-400 flex items-start gap-2.5">
+                    <div class="w-8 h-8 rounded-xl bg-white/20 flex items-center justify-center shrink-0 mt-0.5">
+                        <i class="fa-solid fa-bullhorn text-amber-300"></i>
+                    </div>
+                    <div class="flex-1">
+                        <div class="flex items-center justify-between">
+                            <span class="text-[10px] font-extrabold text-amber-200">تنبيه عاجل من الإدارة</span>
+                            <span id="stu-broadcast-time" class="text-[10px] text-rose-200 font-mono">الآن</span>
+                        </div>
+                        <p id="stu-broadcast-text" class="text-xs font-bold leading-snug mt-0.5"></p>
+                    </div>
+                </div>
+
                 <!-- Edit Profile Card -->
                 <div id="student-profile-card" class="hidden bg-white p-4 rounded-2xl shadow-sm border border-indigo-100 space-y-3">
                     <h3 class="font-bold text-sm text-slate-800 border-b pb-2">تعديل الجامعة أو المدينة</h3>
@@ -198,7 +212,7 @@
 
         <!-- Booking Modal -->
         <div id="student-booking-modal" class="hidden absolute inset-0 bg-slate-900/60 backdrop-blur-xs z-30 flex items-end justify-center p-2">
-            <div class="bg-white w-full rounded-3xl p-5 shadow-2xl space-y-3.5">
+            <div class="bg-white w-full rounded-3xl p-5 shadow-2xl space-y-3.5 max-h-[90%] overflow-y-auto">
                 <div class="flex items-center justify-between border-b pb-2">
                     <div>
                         <h4 class="font-bold text-base text-slate-900">تأكيد حجز المقعد</h4>
@@ -222,7 +236,48 @@
                     </div>
                 </div>
                 <input type="text" id="companion-name-input" placeholder="اسم المرافق (اختياري)..." class="hidden w-full px-3 py-2 text-xs border border-sky-200 rounded-xl">
-                <button onclick="submitStudentBooking()" class="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-3 rounded-xl text-sm">تأكيد الحجز الآن</button>
+
+                <!-- Payment Method & Receipt Upload -->
+                <div class="space-y-2.5 pt-1 border-t border-slate-100">
+                    <label class="block text-xs font-bold text-slate-700">طريقة الدفع وإرفاق صورة الإيصال:</label>
+                    <div class="grid grid-cols-2 gap-2">
+                        <button type="button" onclick="selectPaymentMethod('cash_supervisor')" id="pay-cash" class="p-2.5 rounded-xl border-2 border-indigo-600 bg-indigo-50 text-indigo-800 text-xs font-bold flex items-center justify-center gap-1.5">
+                            <i class="fa-solid fa-receipt"></i> وصل كاش
+                        </button>
+                        <button type="button" onclick="selectPaymentMethod('instapay')" id="pay-instapay" class="p-2.5 rounded-xl border-2 border-slate-200 bg-white text-slate-700 text-xs font-bold flex items-center justify-center gap-1.5">
+                            <i class="fa-solid fa-mobile-retro"></i> إنستاباي
+                        </button>
+                    </div>
+
+                    <div id="instapay-info-box" class="hidden p-2.5 bg-purple-50 border border-purple-200 rounded-xl text-xs text-purple-900">
+                        <div class="font-bold mb-1">حول المبلغ على حساب إنستاباي التالي:</div>
+                        <div class="flex items-center justify-between bg-white px-3 py-1.5 rounded-lg border border-purple-200 font-mono font-bold text-sm">
+                            <span>01557873884</span>
+                            <span class="text-[10px] bg-purple-100 text-purple-700 px-2 py-0.5 rounded">InstaPay</span>
+                        </div>
+                    </div>
+
+                    <label class="block border-2 border-dashed border-slate-300 rounded-2xl p-3 text-center bg-slate-50 hover:bg-slate-100 transition cursor-pointer">
+                        <input type="file" id="receipt-file-input" accept="image/*" capture="environment" onchange="handleReceiptFileChange(event)" class="hidden">
+                        <div id="upload-placeholder">
+                            <i class="fa-solid fa-camera text-2xl text-indigo-600 mb-1"></i>
+                            <p id="upload-label-text" class="text-xs font-bold text-slate-700">اضغط لتصوير أو رفع صورة وصل الكاش</p>
+                            <p class="text-[10px] text-slate-400">سيتم إرسال الصورة للمشرف للمراجعة</p>
+                        </div>
+                        <div id="upload-preview-box" class="hidden flex items-center justify-between bg-white p-2 rounded-xl border border-emerald-200">
+                            <div class="flex items-center gap-2 text-right">
+                                <img id="receipt-preview-img" src="" class="w-10 h-10 rounded-lg object-cover border">
+                                <div>
+                                    <p class="text-xs font-bold text-emerald-800">تم إرفاق صورة الإيصال</p>
+                                    <p id="receipt-file-name" class="text-[10px] text-slate-500 truncate max-w-[160px]"></p>
+                                </div>
+                            </div>
+                            <i class="fa-solid fa-circle-check text-emerald-600 text-lg"></i>
+                        </div>
+                    </label>
+                </div>
+
+                <button onclick="submitStudentBooking()" class="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-3 rounded-xl text-sm">إرسال الحجز وصورة الإيصال</button>
             </div>
         </div>
 
@@ -269,7 +324,7 @@
             currentStudent: null,
             schedules: [],
             bookings: [],
-            modal: { scheduleId: null, direction: 'round_trip', companionCount: 0 },
+            modal: { scheduleId: null, direction: 'round_trip', companionCount: 0, paymentMethod: 'cash_supervisor', receiptName: '', receiptDataUrl: '' },
             ratingStars: 5
         };
 
@@ -293,28 +348,10 @@
         }
 
         function switchStudentAuthTab(tab) {
-            if (tab === 'register' && localStorage.getItem('student_has_account') === 'true') {
-                return showToast('لقد قمت بإنشاء حساب على هذا الجهاز بالفعل، يرجى تسجيل الدخول', 'error');
-            }
             document.getElementById('stu-login-form').classList.toggle('hidden', tab !== 'login');
             document.getElementById('stu-register-form').classList.toggle('hidden', tab !== 'register');
             document.getElementById('auth-tab-login').className = tab === 'login' ? 'py-2 rounded-lg text-xs font-bold bg-white text-indigo-700 shadow-xs' : 'py-2 rounded-lg text-xs font-bold text-slate-600';
             document.getElementById('auth-tab-register').className = tab === 'register' ? 'py-2 rounded-lg text-xs font-bold bg-white text-indigo-700 shadow-xs' : 'py-2 rounded-lg text-xs font-bold text-slate-600';
-        }
-
-        function applyAccountLockUI() {
-            const hasAccount = localStorage.getItem('student_has_account') === 'true';
-            const regTab = document.getElementById('auth-tab-register');
-            const tabsContainer = document.getElementById('stu-auth-tabs');
-            if (hasAccount) {
-                if (regTab) regTab.classList.add('hidden');
-                if (tabsContainer) {
-                    tabsContainer.classList.remove('grid-cols-2');
-                    tabsContainer.classList.add('grid-cols-1');
-                }
-                document.getElementById('stu-register-form').classList.add('hidden');
-                document.getElementById('stu-login-form').classList.remove('hidden');
-            }
         }
 
         function quickStudentLogin(phone, pass) {
@@ -347,11 +384,17 @@
             const s = { name, phone, password, university: document.getElementById('stu-reg-uni').value, village: document.getElementById('stu-reg-village').value, hasActiveSemesterSub: false };
             state.studentsDB.push(s);
             state.currentStudent = { ...s };
-            localStorage.setItem('student_has_account', 'true');
             localStorage.setItem('student_session', JSON.stringify(state.currentStudent));
             db.collection('students').doc(phone).set(s).catch(err => console.error(err));
-            applyAccountLockUI();
             enterShell();
+        }
+
+        function logoutStudent() {
+            localStorage.removeItem('student_session');
+            state.currentStudent = null;
+            document.getElementById('student-logged-in-shell').classList.add('hidden');
+            document.getElementById('student-auth-screen').classList.remove('hidden');
+            switchStudentAuthTab('login');
         }
 
         function logoutStudent() {
@@ -421,14 +464,52 @@
 
         function openBookingModal(id) {
             const sch = state.schedules.find(s => s.id === id);
-            state.modal = { scheduleId: id, direction: 'round_trip', companionCount: 0 };
+            state.modal = { scheduleId: id, direction: 'round_trip', companionCount: 0, paymentMethod: 'cash_supervisor', receiptName: '', receiptDataUrl: '' };
             document.getElementById('modal-schedule-subtitle').textContent = `${sch.village} - ${sch.time} ص`;
             document.getElementById('companion-count-display').textContent = '0';
             document.getElementById('companion-name-input').classList.add('hidden');
+            document.getElementById('receipt-file-input').value = '';
+            document.getElementById('upload-placeholder').classList.remove('hidden');
+            document.getElementById('upload-preview-box').classList.add('hidden');
+            selectPaymentMethod('cash_supervisor');
             document.getElementById('student-booking-modal').classList.remove('hidden');
         }
 
         function closeBookingModal() { document.getElementById('student-booking-modal').classList.add('hidden'); }
+
+        function selectPaymentMethod(method) {
+            state.modal.paymentMethod = method;
+            const payCash = document.getElementById('pay-cash');
+            const payInsta = document.getElementById('pay-instapay');
+            const instaBox = document.getElementById('instapay-info-box');
+            const uploadLabel = document.getElementById('upload-label-text');
+            if (method === 'cash_supervisor') {
+                payCash.className = 'p-2.5 rounded-xl border-2 border-indigo-600 bg-indigo-50 text-indigo-800 text-xs font-bold flex items-center justify-center gap-1.5';
+                payInsta.className = 'p-2.5 rounded-xl border-2 border-slate-200 bg-white text-slate-700 text-xs font-bold flex items-center justify-center gap-1.5';
+                instaBox.classList.add('hidden');
+                uploadLabel.textContent = 'اضغط لتصوير أو رفع صورة وصل الكاش';
+            } else {
+                payInsta.className = 'p-2.5 rounded-xl border-2 border-purple-600 bg-purple-50 text-purple-800 text-xs font-bold flex items-center justify-center gap-1.5';
+                payCash.className = 'p-2.5 rounded-xl border-2 border-slate-200 bg-white text-slate-700 text-xs font-bold flex items-center justify-center gap-1.5';
+                instaBox.classList.remove('hidden');
+                uploadLabel.textContent = 'اضغط لرفع سكرين شوت تحويل إنستاباي';
+            }
+        }
+
+        function handleReceiptFileChange(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+            state.modal.receiptName = file.name;
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                state.modal.receiptDataUrl = e.target.result;
+                document.getElementById('receipt-preview-img').src = e.target.result;
+                document.getElementById('receipt-file-name').textContent = file.name;
+                document.getElementById('upload-placeholder').classList.add('hidden');
+                document.getElementById('upload-preview-box').classList.remove('hidden');
+            };
+            reader.readAsDataURL(file);
+        }
 
         function selectDirection(dir) {
             state.modal.direction = dir;
@@ -446,6 +527,9 @@
         }
 
         function submitStudentBooking() {
+            if (!state.modal.receiptName) {
+                return showToast('يرجى تصوير أو إرفاق صورة إيصال الدفع أولاً', 'error');
+            }
             const sch = state.schedules.find(s => s.id === state.modal.scheduleId);
             const newBooking = {
                 id: 'bk-' + Date.now(),
@@ -458,6 +542,9 @@
                 direction: state.modal.direction,
                 companions: state.modal.companionCount,
                 companionName: document.getElementById('companion-name-input').value.trim(),
+                paymentMethod: state.modal.paymentMethod,
+                receiptName: state.modal.receiptName,
+                status: 'pending',
                 createdAt: Date.now()
             };
             state.bookings.unshift(newBooking);
@@ -465,27 +552,38 @@
             closeBookingModal();
             renderStudentBookings();
             switchStudentTab('mybookings');
-            showToast('تم تأكيد مقعدك بنجاح ✅');
+            showToast('تم إرسال الحجز وصورة الإيصال للمراجعة ✅');
         }
 
         function renderStudentBookings() {
             const list = document.getElementById('student-bookings-list');
-            if (!state.bookings.length) {
+            const myBookings = state.bookings.filter(b => !state.currentStudent || b.phone === state.currentStudent.phone);
+            if (!myBookings.length) {
                 list.innerHTML = `<div class="bg-white p-6 rounded-2xl border text-center text-xs text-slate-500">لا توجد تذاكر محجوزة بعد.</div>`;
                 return;
             }
-            list.innerHTML = state.bookings.map(bk => `
-                <div class="bg-gradient-to-br from-emerald-600 to-teal-700 text-white p-4 rounded-3xl shadow-md space-y-2">
-                    <div class="flex justify-between items-center border-b border-white/20 pb-2">
-                        <span class="text-[11px] font-extrabold bg-white text-emerald-800 px-2.5 py-0.5 rounded-full">تذكرة مؤكدة ✅</span>
-                        <span class="font-mono font-bold text-amber-200">${bk.time} ص</span>
+            list.innerHTML = myBookings.map(bk => {
+                const statusBadge = bk.status === 'accepted'
+                    ? `<span class="text-[11px] font-extrabold bg-white text-emerald-800 px-2.5 py-0.5 rounded-full">تذكرة مؤكدة ✅</span>`
+                    : (bk.status === 'rejected'
+                        ? `<span class="text-[11px] font-extrabold bg-rose-100 text-rose-800 px-2.5 py-0.5 rounded-full">مرفوض ❌</span>`
+                        : `<span class="text-[11px] font-extrabold bg-amber-100 text-amber-900 px-2.5 py-0.5 rounded-full">قيد مراجعة الإيصال ⏳</span>`);
+                const cardClass = bk.status === 'accepted'
+                    ? 'bg-gradient-to-br from-emerald-600 to-teal-700 text-white'
+                    : (bk.status === 'rejected' ? 'bg-rose-50 border border-rose-200 text-rose-950' : 'bg-white border border-amber-200 text-slate-800');
+                return `
+                <div class="${cardClass} p-4 rounded-3xl shadow-md space-y-2">
+                    <div class="flex justify-between items-center border-b border-black/10 pb-2">
+                        ${statusBadge}
+                        <span class="font-mono font-bold text-sm">${bk.time} ص</span>
                     </div>
                     <h4 class="font-extrabold text-sm">${bk.studentName}</h4>
-                    <p class="text-xs text-emerald-100">${bk.university} • ${bk.village} (${bk.pickup})</p>
-                    <p class="text-xs font-bold">نوع الرحلة: ${getDirectionLabel(bk.direction)}</p>
-                    ${bk.companions > 0 ? `<p class="text-[11px] bg-white/15 px-2 py-1 rounded-lg">مرافق (${bk.companions}): ${bk.companionName || 'مرافق يومي'}</p>` : ''}
+                    <p class="text-xs opacity-90">${bk.university} • ${bk.village} (${bk.pickup})</p>
+                    <p class="text-xs font-bold">نوع الرحلة: ${getDirectionLabel(bk.direction)} • ${bk.paymentMethod === 'instapay' ? 'إنستاباي' : 'كاش'}</p>
+                    ${bk.companions > 0 ? `<p class="text-[11px] bg-black/10 px-2 py-1 rounded-lg">مرافق (${bk.companions}): ${bk.companionName || 'مرافق يومي'}</p>` : ''}
                 </div>
-            `).join('');
+            `;
+            }).join('');
         }
 
         function setRatingStars(n) {
@@ -496,6 +594,15 @@
         }
 
         function submitStudentFeedback() {
+            const note = document.getElementById('stu-feedback-note').value.trim();
+            const rt = {
+                id: 'rt-' + Date.now(),
+                studentName: state.currentStudent ? state.currentStudent.name : 'طالب',
+                stars: state.ratingStars,
+                note,
+                createdAt: Date.now()
+            };
+            db.collection('ratings').doc(rt.id).set(rt).catch(err => console.error(err));
             document.getElementById('stu-feedback-note').value = '';
             showToast('تم إرسال تقييمك للإدارة بنجاح ⭐');
         }
@@ -557,9 +664,19 @@
             state.cities = snap.docs.map(d => d.data().name).filter(Boolean);
             syncCityDropdowns();
         });
+        db.collection('settings').doc('broadcast').onSnapshot(doc => {
+            const data = doc.exists ? doc.data() : null;
+            const box = document.getElementById('stu-urgent-broadcast-box');
+            if (data && data.active && data.text) {
+                box.classList.remove('hidden');
+                document.getElementById('stu-broadcast-text').textContent = data.text;
+                document.getElementById('stu-broadcast-time').textContent = data.time || 'الآن';
+            } else {
+                box.classList.add('hidden');
+            }
+        });
 
         syncCityDropdowns();
-        applyAccountLockUI();
         // Auto-restore student session on page refresh
         try {
             const savedStudent = localStorage.getItem('student_session');
