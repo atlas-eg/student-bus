@@ -65,7 +65,7 @@
                                 نسيت كلمة المرور؟
                             </button>
                         </div>
-                        <input type="password" id="stu-login-pass" placeholder="••••••••" class="w-full px-3 py-2.5 text-xs border border-slate-300 rounded-xl focus:outline-none focus:border-indigo-600">
+                        <input type="password" id="stu-login-pass" dir="ltr" oninput="this.value = this.value.replace(/[\u0600-\u06FF\s]/g, '')" placeholder="English / Numbers" class="w-full px-3 py-2.5 text-xs border border-slate-300 rounded-xl focus:outline-none focus:border-indigo-600">
                     </div>
                     <button onclick="handleStudentLogin()" class="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs py-3 rounded-xl shadow-md transition">
                         دخول إلى التطبيق <i class="fa-solid fa-arrow-left mr-1"></i>
@@ -85,7 +85,7 @@
                         </div>
                         <div>
                             <label class="block text-xs font-bold text-slate-700 mb-1">كلمة المرور</label>
-                            <input type="password" id="stu-reg-pass" placeholder="اختر باسورد" class="w-full px-3 py-2 text-xs border border-slate-300 rounded-xl focus:outline-none focus:border-indigo-600">
+                            <input type="password" id="stu-reg-pass" dir="ltr" oninput="this.value = this.value.replace(/[\u0600-\u06FF\s]/g, '')" placeholder="إنجليزي وأرقام فقط" class="w-full px-3 py-2 text-xs border border-slate-300 rounded-xl focus:outline-none focus:border-indigo-600">
                         </div>
                     </div>
                     <div class="grid grid-cols-2 gap-2">
@@ -329,6 +329,7 @@
             const f = state.studentsDB.find(s => s.phone === p && s.password === pw);
             if (!f) return showToast('بيانات الدخول غير صحيحة', 'error');
             state.currentStudent = { ...f };
+            localStorage.setItem('student_session', JSON.stringify(state.currentStudent));
             enterShell();
         }
 
@@ -337,6 +338,9 @@
             const phone = document.getElementById('stu-reg-phone').value.trim();
             const password = document.getElementById('stu-reg-pass').value.trim();
             if (!name || !phone || !password) return showToast('أكمل جميع البيانات', 'error');
+            if (/[\u0600-\u06FF]/.test(password)) {
+                return showToast('يجب كتابة كلمة المرور بحروف إنجليزية وأرقام فقط', 'error');
+            }
             if (state.studentsDB.some(s => s.phone === phone)) {
                 return showToast('رقم الهاتف مسجل بالفعل، يمكنك تسجيل الدخول مباشرة', 'error');
             }
@@ -344,20 +348,18 @@
             state.studentsDB.push(s);
             state.currentStudent = { ...s };
             localStorage.setItem('student_has_account', 'true');
+            localStorage.setItem('student_session', JSON.stringify(state.currentStudent));
             db.collection('students').doc(phone).set(s).catch(err => console.error(err));
             applyAccountLockUI();
             enterShell();
         }
 
         function logoutStudent() {
+            localStorage.removeItem('student_session');
+            state.currentStudent = null;
             document.getElementById('student-logged-in-shell').classList.add('hidden');
             document.getElementById('student-auth-screen').classList.remove('hidden');
             applyAccountLockUI();
-        }
-
-        function logoutStudent() {
-            document.getElementById('student-logged-in-shell').classList.add('hidden');
-            document.getElementById('student-auth-screen').classList.remove('hidden');
         }
 
         function enterShell() {
@@ -379,6 +381,8 @@
         function saveStudentProfile() {
             state.currentStudent.university = document.getElementById('stu-input-uni').value;
             state.currentStudent.village = document.getElementById('stu-input-village').value;
+            localStorage.setItem('student_session', JSON.stringify(state.currentStudent));
+            db.collection('students').doc(state.currentStudent.phone).set(state.currentStudent, { merge: true }).catch(err => console.error(err));
             document.getElementById('student-profile-card').classList.add('hidden');
             enterShell();
             showToast('تم تحديث بياناتك بنجاح');
@@ -556,8 +560,15 @@
 
         syncCityDropdowns();
         applyAccountLockUI();
-        if (state.currentStudent) {
-            enterShell();
+        // Auto-restore student session on page refresh
+        try {
+            const savedStudent = localStorage.getItem('student_session');
+            if (savedStudent) {
+                state.currentStudent = JSON.parse(savedStudent);
+                enterShell();
+            }
+        } catch (e) {
+            console.error(e);
         }
     </script>
 </body>
